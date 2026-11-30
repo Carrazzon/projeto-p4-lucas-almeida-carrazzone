@@ -1,1 +1,77 @@
+:- encoding(utf8).
+:- [base].
 
+% As conexões valem nos dois sentidos
+ligado(C, X, Y) :- conexao(C, X, Y).
+ligado(C, X, Y) :- conexao(C, Y, X).
+
+mesma_rede(C, X, Y) :-
+    no(C, X, Ip),
+    no(C, Y, Ip).
+
+% Y pode receber o pacote que está em Atual e veio de Anterior (R1)
+candidato(C, Atual, Anterior, Y) :-
+    ligado(C, Atual, Y),
+    Y \== Anterior,
+    mesma_rede(C, Atual, Y).
+
+% R2: o próximo é o candidato para o qual não existe candidato maior
+proximo(C, Atual, Anterior, Y) :-
+    candidato(C, Atual, Anterior, Y),
+    \+ (candidato(C, Atual, Anterior, Z), Z > Y),
+    !.
+
+% trajeto(C, Atual, Anterior, Visitados, Caminho, Situacao)
+trajeto(C, Atual, Anterior, _, [Atual], parado) :-
+    \+ proximo(C, Atual, Anterior, _).
+trajeto(C, Atual, Anterior, Visitados, [Atual], descartado) :-
+    proximo(C, Atual, Anterior, Y),
+    member(Y, Visitados).
+trajeto(C, Atual, Anterior, Visitados, [Atual | Resto], Situacao) :-
+    proximo(C, Atual, Anterior, Y),
+    \+ member(Y, Visitados),
+    trajeto(C, Y, Atual, [Y | Visitados], Resto, Situacao).
+
+rota(C, Nome, Caminho, Situacao) :-
+    pacote(C, Nome, Origem),
+    trajeto(C, Origem, nenhum, [Origem], Caminho, Situacao).
+
+% O pacote ocupa No no instante T; parado continua ocupando, descartado deixa de ocupar
+ocupa(C, Nome, T, No) :-
+    rota(C, Nome, Caminho, _),
+    nth0(T, Caminho, No).
+ocupa(C, Nome, T, No) :-
+    rota(C, Nome, Caminho, parado),
+    length(Caminho, L),
+    T >= L,
+    last(Caminho, No).
+
+duracao(C, Max) :-
+    aggregate_all(max(L), (rota(C, _, Caminho, _), length(Caminho, L)), Max).
+
+% R5 e R6: dois pacotes diferentes no mesmo nó no mesmo instante
+colisao(C) :-
+    duracao(C, Max),
+    between(0, Max, T),
+    ocupa(C, A, T, No),
+    ocupa(C, B, T, No),
+    A \== B,
+    !.
+
+saida(C) :-
+    colisao(C),
+    !,
+    writeln('"Package Collision"').
+saida(C) :-
+    forall(pacote(C, Nome, _), imprimir(C, Nome)).
+
+imprimir(C, Nome) :-
+    rota(C, Nome, _, descartado),
+    !,
+    writeln('"Package cannot go through the same emitter twice"').
+imprimir(C, Nome) :-
+    rota(C, Nome, Caminho, _),
+    last(Caminho, Fim),
+    format('"~w" ~w~n', [Nome, Fim]),
+    atomic_list_concat(Caminho, ' ', Texto),
+    writeln(Texto).
